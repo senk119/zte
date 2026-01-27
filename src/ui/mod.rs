@@ -155,7 +155,7 @@ impl<T> Options<T> {
     }
 
     pub fn requested_height(&self) -> usize {
-        2 + self.ranking.len()
+        1 + self.ranking.len()
     }
 
     fn scroll(&mut self, dir: Dir, dist: Dist) {

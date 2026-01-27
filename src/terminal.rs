@@ -204,6 +204,13 @@ impl Area {
             None
         }
     }
+
+    fn fb_edges(&self) -> [isize; 2] {
+        [
+            self.origin[0] as isize + self.size[0] as isize,
+            self.origin[1] as isize + self.size[1] as isize,
+        ]
+    }
 }
 
 pub struct Rect<'a> {
@@ -214,6 +221,7 @@ pub struct Rect<'a> {
     area: Area,
     fb: &'a mut Framebuffer,
     has_focus: bool,
+    window_area: Area,
 }
 
 #[allow(dead_code)]
@@ -244,6 +252,7 @@ impl<'a> Rect<'a> {
             area: self.area,
             fb: self.fb,
             has_focus: self.has_focus,
+            window_area: self.window_area,
         }
     }
 
@@ -276,22 +285,60 @@ impl<'a> Rect<'a> {
 
     pub fn with_border(&mut self, theme: &theme::BorderTheme, title: Option<&str>) -> Rect<'_> {
         let edge = self.size().map(|e| e.saturating_sub(1));
-        for col in 0..edge[0] {
+
+        let left_border = self.area.origin[0] == self.window_area.origin[0];
+        let top_border = self.area.origin[1] == self.window_area.origin[1];
+        let right_border = self.area.fb_edges()[0] == self.window_area.fb_edges()[0];
+        let bottom_border = self.area.fb_edges()[1] == self.window_area.fb_edges()[1];
+
+        for col in 0..self.size()[0] {
             self.set([col, 0], theme.top, theme.edge);
-            if theme.has_edges {
+            if theme.has_edges && bottom_border {
                 self.set([col, edge[1]], theme.bottom, theme.edge);
             }
         }
         if theme.has_edges {
-            for row in 0..edge[1] {
+            for row in 0..self.size()[1] {
                 self.set([0, row], theme.left, theme.edge);
-                self.set([edge[0], row], theme.right, theme.edge);
+                if right_border {
+                    self.set([edge[0], row], theme.right, theme.edge);
+                }
             }
-            self.set([0, edge[1]], theme.bottom_left, theme.edge);
-            self.set([edge[0], edge[1]], theme.bottom_right, theme.edge);
+            if bottom_border {
+                self.set([0, edge[1]], theme.bottom_left, theme.edge);
+                if right_border {
+                    self.set([edge[0], edge[1]], theme.bottom_right, theme.edge);
+                }
+            }
         }
-        self.set([0, 0], theme.top_left, theme.edge);
-        self.set([edge[0], 0], theme.top_right, theme.edge);
+        self.set(
+            [0, 0],
+            if top_border {
+                if left_border {
+                    theme.top_left
+                } else {
+                    theme.join_top
+                }
+            } else {
+                if left_border {
+                    theme.join_left
+                } else {
+                    theme.join_mid
+                }
+            },
+            theme.edge,
+        );
+        if right_border {
+            self.set(
+                [edge[0], 0],
+                if top_border {
+                    theme.top_right
+                } else {
+                    theme.join_right
+                },
+                theme.edge,
+            );
+        }
         if let Some(title) = title {
             for (i, (c, theme)) in [theme.join_right, ' ']
                 .into_iter()
@@ -304,7 +351,13 @@ impl<'a> Rect<'a> {
             }
         }
         if theme.has_edges {
-            self.rect([1, 1], self.size().map(|e| e.saturating_sub(2)))
+            let mut sz = self.size().map(|e| e.saturating_sub(1));
+            for i in 0..2 {
+                if self.area.fb_edges()[i] == self.window_area.fb_edges()[i] {
+                    sz[i] = sz[i].saturating_sub(1);
+                }
+            }
+            self.rect([1, 1], sz)
         } else {
             self.rect([0, 1], self.size().map(|e| e.saturating_sub(1)))
         }
@@ -462,17 +515,19 @@ pub struct Framebuffer {
 
 impl Framebuffer {
     pub fn rect(&mut self) -> Rect<'_> {
+        let area = Area {
+            origin: [0, 0],
+            size: self.size,
+        };
         Rect {
             fg: Color::Reset,
             bg: Color::Reset,
             uline: Color::Reset,
             attr: Attributes::none().with(Attribute::Reset),
-            area: Area {
-                origin: [0, 0],
-                size: self.size,
-            },
+            area,
             fb: self,
             has_focus: true,
+            window_area: area,
         }
     }
 }
